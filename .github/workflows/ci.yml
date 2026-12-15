@@ -89,7 +89,25 @@ jobs:
       # Test communication with real databases
       - name: Test database connections
         run: make integration
+  
+  # Static Application Security Testing
+  sast:
+    runs-on: ubuntu-latest
+    needs: validate
 
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Run Semgrep security gate
+        run: bash scripts/security/sast.sh
+        # Save the report even when the scan fails
+      - name: Upload security report
+        if: always()
+        uses: actions/upload-artifact@FULL_COMMIT_SHA
+        with:
+          name: semgrep-report
+          path: security/reports/semgrep-ci.json
 
   # ==========================================
   # JOB 4: BUILD AND PUBLISH DOCKER IMAGES
@@ -100,7 +118,7 @@ jobs:
 
     # Do not build release images unless
     # ALL required tests have passed
-    needs: [test, integration]
+    needs: [test, integration, sast]
 
     # Allow this job to publish Docker images
     permissions:
