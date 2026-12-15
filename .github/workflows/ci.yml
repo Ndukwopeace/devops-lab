@@ -193,7 +193,7 @@ jobs:
           # Generate evidence of how the image was built
       - name: Generate build provenance
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/attest-build-provenance@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
         with:
           subject-name: ${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.build.outputs.digest }}
