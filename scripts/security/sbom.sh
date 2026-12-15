@@ -1,34 +1,49 @@
 #!/usr/bin/env bash
 
-# Stop if a command fails
 set -euo pipefail
 
-# Move to the project root
 cd "$(dirname "$0")/../.."
 
-# Create the SBOM directory
 mkdir -p security/sbom
 
-# Generate an SBOM for a Docker image
+# Create a temporary directory inside the project
+TEMP_DIR=$(mktemp -d "$PWD/.sbom-temp.XXXXXX")
+
+# Automatically remove temporary files
+trap 'rm -rf "$TEMP_DIR"' EXIT
+
 generate_sbom() {
     NAME="$1"
     IMAGE="$2"
 
     echo "Generating SBOM for $NAME"
 
-    # Export the local image for Syft to examine
-    docker save "$IMAGE" | docker run --rm -i \
-        anchore/syft:latest \
-        scan docker-archive:/dev/stdin \
-        -o spdx-json \
-        > "security/sbom/$NAME.spdx.json"
+    # Export the Docker image
+    docker save -o "$TEMP_DIR/image.tar" "$IMAGE"
 
-    # Display the number of packages discovered
+    # Generate the SBOM using Syft
+    docker run --rm \
+        -v "$TEMP_DIR:/input:ro" \
+        anchore/syft:latest \
+        scan docker-archive:/input/image.tar \
+        -o spdx-json \
+        > "$TEMP_DIR/report.json"
+
+    # Check that the JSON report is valid
+    jq -e '.packages | type == "array"' \
+        "$TEMP_DIR/report.json" > /dev/null
+
+    # Save the validated report
+    mv "$TEMP_DIR/report.json" \
+        "security/sbom/$NAME.spdx.json"
+
+    echo "Packages discovered:"
     jq '.packages | length' \
         "security/sbom/$NAME.spdx.json"
+
+    rm "$TEMP_DIR/image.tar"
 }
 
-# Generate inventories for all four images
 generate_sbom frontend frontend:1.0
 generate_sbom python-api python-api:2.0
 generate_sbom node-api node-api:2.0

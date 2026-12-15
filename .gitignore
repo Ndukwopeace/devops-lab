@@ -18,3 +18,4 @@ vault-token.txt
 
 # Generated security scan reports
 security/reports/
+.sbom-temp.*/
