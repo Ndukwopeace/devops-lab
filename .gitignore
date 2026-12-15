@@ -9,3 +9,12 @@ __pycache__/
 .output/
 target/
 .DS_Store
+
+# Private signing keys and credentials
+cosign.key
+*.pem
+.vault-token
+vault-token.txt
+
+# Generated security scan reports
+security/reports/
