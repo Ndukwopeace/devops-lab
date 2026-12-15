@@ -124,6 +124,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
 
     strategy:
       fail-fast: false
@@ -170,6 +172,7 @@ jobs:
       # Build the Docker image
       # Publish it only from the main branch
       - name: Build and publish
+        id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
           context: ${{ matrix.directory }}
@@ -182,3 +185,12 @@ jobs:
           # Reuse previous Docker build layers
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+          # Generate evidence of how the image was built
+      - name: Generate build provenance
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
