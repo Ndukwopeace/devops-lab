@@ -67,7 +67,9 @@ jobs:
 
       # Execute the existing component test script
       - name: Run tests
-        run: bash scripts/ci/test-component.sh ${{ matrix.component }}
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: bash scripts/ci/test-component.sh "$COMPONENT"
 
 
   # ==========================================
@@ -152,8 +154,10 @@ jobs:
 
       # Docker image names must be lowercase
       - name: Prepare image name
+        env:
+          COMPONENT: ${{ matrix.component }}
         run: |
-          echo "IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.component }}" >> "$GITHUB_ENV"
+          echo "IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY,,}/$COMPONENT" >> "$GITHUB_ENV"
 
       # Enable advanced Docker builds and caching
       - name: Set up Docker Buildx
