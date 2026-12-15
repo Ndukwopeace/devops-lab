@@ -104,7 +104,7 @@ jobs:
         # Save the report even when the scan fails
       - name: Upload security report
         if: always()
-        uses: actions/upload-artifact@FULL_COMMIT_SHA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: semgrep-report
           path: security/reports/semgrep-ci.json
