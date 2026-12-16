@@ -1,17 +1,34 @@
-# Name displayed on GitHub
+
+# ==================================================
+# DEVOPS LAB CI/CD PIPELINE
+# ==================================================
+# Purpose:
+# 1. Validate our configuration
+# 2. Test our applications
+# 3. Test database connections
+# 4. Scan for security problems
+# 5. Build and publish Docker images
+# 6. Generate proof of how images were built
+# ==================================================
+
 name: DevOps Lab CI/CD
 
-# Events that automatically start the pipeline
-on:
-  push:
-  pull_request:
-  workflow_dispatch:
+# WHEN SHOULD THE PIPELINE START?
 
-# Default permission for pipeline jobs
+on:
+  push:                 # When code is pushed
+  pull_request:         # When a pull request is opened or updated
+  workflow_dispatch:    # When manually started on GitHub
+
+# By default, jobs can only read our source code.
+# This prevents unnecessary access to the repository.
+
 permissions:
   contents: read
 
-# Temporary database credentials for testing only
+# Temporary credentials used for testing.
+# These are NOT production credentials.
+
 env:
   DB_NAME: labdb
   DB_USER: labuser
@@ -20,39 +37,56 @@ env:
 
 jobs:
 
-  # ==========================================
+  # ================================================
   # JOB 1: VALIDATE CONFIGURATION
-  # ==========================================
+  # ================================================
+  # Why?
+  # There is no point building or testing an application
+  # if its Docker Compose configuration is invalid.
 
   validate:
+    name: Validate configuration
+
+    # GitHub provides a temporary Ubuntu machine.
     runs-on: ubuntu-latest
 
     steps:
 
-      # Download our project onto the runner
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      # Download our repository onto the machine.
+      # The fixed SHA prevents unexpected action changes.
+      - name: Download source code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      # Check whether compose.yaml is valid
+      # Execute the validation command in our Makefile.
       - name: Validate Docker Compose
         run: make validate
 
 
-  # ==========================================
-  # JOB 2: TEST ALL FOUR APPLICATIONS
-  # ==========================================
+  # ================================================
+  # JOB 2: TEST APPLICATIONS
+  # ================================================
+  # Why?
+  # We want to know whether each application works
+  # independently before publishing it.
 
   test:
+    name: Test ${{ matrix.component }}
+
     runs-on: ubuntu-latest
 
-    # Wait for validation to succeed
+    # Start only after validation succeeds.
     needs: validate
 
     strategy:
 
-      # Continue other tests if one fails
+      # If one component fails, let the others finish.
+      # This gives us all test results in one execution.
       fail-fast: false
 
-      # Create one test job per component
+      # Allow up to four tests to run simultaneously.
+      max-parallel: 4
+
+      # GitHub creates one job for each component.
       matrix:
         component:
           - frontend
@@ -62,77 +96,162 @@ jobs:
 
     steps:
 
-      # Download the project
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Download source code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      # Execute the existing component test script
-      - name: Run tests
+      # Pass the current component to our test script.
+      # Each matrix job receives a different component.
+      - name: Run component tests
         env:
           COMPONENT: ${{ matrix.component }}
+
         run: bash scripts/ci/test-component.sh "$COMPONENT"
 
 
-  # ==========================================
-  # JOB 3: INTEGRATION TESTS
-  # ==========================================
+  # ================================================
+  # JOB 3: INTEGRATION TESTING
+  # ================================================
+  # Why?
+  # An application can pass individual tests but fail
+  # when communicating with a real database.
 
   integration:
+    name: Test application integration
+
     runs-on: ubuntu-latest
+
     needs: validate
 
     steps:
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Download source code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      # Build temporary images for testing
+      # Build temporary images for integration testing.
       - name: Build test images
         run: docker compose build
 
-      # Test communication with real databases
+      # Verify communication with the databases.
       - name: Test database connections
         run: make integration
-  
-  # Static Application Security Testing
+
+
+  # ================================================
+  # JOB 4: SECURITY TESTING
+  # ================================================
+  # Why?
+  # Working software is not necessarily secure software.
+  # Semgrep searches source code for security problems.
+
   sast:
+    name: Scan source code for vulnerabilities
+
     runs-on: ubuntu-latest
+
     needs: validate
 
     steps:
-      - name: Checkout source code
+
+      - name: Download source code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      - name: Run Semgrep security gate
+      # Run our existing Semgrep security script.
+      - name: Run security scan
         run: bash scripts/security/sast.sh
-        # Save the report even when the scan fails
-      - name: Upload security report
+
+      # Keep the report even when the scan fails.
+      # Developers need the report to investigate errors.
+      - name: Save security report
+
         if: always()
+
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+
         with:
           name: semgrep-report
           path: security/reports/semgrep-ci.json
 
-  # ==========================================
-  # JOB 4: BUILD AND PUBLISH DOCKER IMAGES
+
+  # ================================================
+  # JOB 5: BUILD AND PUBLISH DOCKER IMAGES
+  # ================================================
+
+    # ==========================================
+  # SOFTWARE COMPOSITION ANALYSIS (SCA)
   # ==========================================
 
-  package:
+  sca:
+    name: Scan application dependencies
+
     runs-on: ubuntu-latest
 
-    # Do not build release images unless
-    # ALL required tests have passed
-    needs: [test, integration, sast]
+    needs: validate
 
-    # Allow this job to publish Docker images
+    steps:
+
+      # Download our source code.
+      - name: Checkout source code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      # Detect vulnerable third-party libraries.
+      - name: Run Dependency-Check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+        run: bash scripts/security/dependency-check.sh
+
+      # Preserve reports even when vulnerabilities
+      # cause the security scan to fail.
+      - name: Save vulnerability reports
+        if: always()
+
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+
+        with:
+          name: dependency-check-report
+          path: security/reports/dependency-check/
+  # Why?
+  # Package verified applications into Docker images
+  # that can be distributed and deployed.
+
+  package:
+    name: Package ${{ matrix.component }}
+
+    runs-on: ubuntu-latest
+
+    # All three security and quality gates must pass.
+    # If any required job fails, packaging is skipped.
+    needs:
+      - test
+      - integration
+      - sast
+      - sca
+
+    # Only this job needs publishing and signing access.
     permissions:
+
+      # Download the source code.
       contents: read
+
+      # Publish images to GitHub Container Registry.
       packages: write
+
+      # Request a temporary OIDC identity token.
       id-token: write
+
+      # Create signed build provenance attestations.
       attestations: write
 
     strategy:
+
+      # Allow other builds to finish if one fails.
       fail-fast: false
 
-      # Each component has its own build directory
+      # Allow all four images to build simultaneously.
+      max-parallel: 4
+
+      # Each application has a different Dockerfile
+      # location and build context.
       matrix:
         include:
 
@@ -150,51 +269,115 @@ jobs:
 
     steps:
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Download source code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      # Docker image names must be lowercase
-      - name: Prepare image name
+      # --------------------------------------------
+      # STEP 1: PREPARE THE IMAGE NAME
+      # --------------------------------------------
+
+      # Docker image repository names must be lowercase.
+      # GITHUB_REPOSITORY contains the owner/repository.
+      # The ,, syntax converts it to lowercase.
+      # GITHUB_ENV makes IMAGE_NAME available to later steps.
+
+      - name: Prepare Docker image name
         env:
           COMPONENT: ${{ matrix.component }}
-        run: |
-          echo "IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY,,}/$COMPONENT" >> "$GITHUB_ENV"
 
-      # Enable advanced Docker builds and caching
+        run: |
+          REPOSITORY="${GITHUB_REPOSITORY,,}"
+          IMAGE_NAME="ghcr.io/$REPOSITORY/$COMPONENT"
+
+          echo "IMAGE_NAME=$IMAGE_NAME" >> "$GITHUB_ENV"
+
+
+      # --------------------------------------------
+      # STEP 2: PREPARE DOCKER BUILDX
+      # --------------------------------------------
+
+      # Buildx supports advanced Docker builds
+      # and reusable build caches.
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
 
-      # Connect to GitHub Container Registry
-      # Only authenticate when running on main
-      - name: Login to registry
+
+      # --------------------------------------------
+      # STEP 3: LOGIN TO THE REGISTRY
+      # --------------------------------------------
+
+      # Only authenticate for main-branch releases.
+      # Pull requests should not publish release images.
+
+      - name: Login to GitHub Container Registry
+
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+
         with:
           registry: ghcr.io
+
+          # User who triggered the workflow.
           username: ${{ github.actor }}
+
+          # Temporary token provided by GitHub.
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Build the Docker image
-      # Publish it only from the main branch
-      - name: Build and publish
+
+      # --------------------------------------------
+      # STEP 4: BUILD AND PUBLISH THE IMAGE
+      # --------------------------------------------
+
+      - name: Build Docker image
+
+        # Allows later steps to access build results.
         id: build
+
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+
         with:
+
+          # Directory containing the application's code.
           context: ${{ matrix.directory }}
 
+          # Build on all branches, but publish only
+          # from main and never from pull requests.
           push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
 
-          # Tag the image with the Git commit ID
+          # Use the current commit SHA as the image tag.
+          # Every new commit receives its own version.
           tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
 
-          # Reuse previous Docker build layers
+          # Retrieve previously cached Docker layers.
           cache-from: type=gha,scope=${{ matrix.component }}
+
+          # Save build layers for future executions.
+          # Each component has its own cache.
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
 
-          # Generate evidence of how the image was built
+
+      # --------------------------------------------
+      # STEP 5: GENERATE BUILD PROVENANCE
+      # --------------------------------------------
+
+      # Create signed evidence connecting the image
+      # to its source repository and build workflow.
+
       - name: Generate build provenance
+
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+
         with:
+
+          # Which image are we attesting?
           subject-name: ${{ env.IMAGE_NAME }}
+
+          # Which exact image content are we attesting?
           subject-digest: ${{ steps.build.outputs.digest }}
+
+          # Store the attestation in the container registry.
           push-to-registry: true
