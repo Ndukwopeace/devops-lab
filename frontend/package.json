@@ -17,5 +17,10 @@
   },
   "devDependencies": {
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@mapbox/node-pre-gyp": {
+      "tar": "8.1.9"
+    }
   }
 }

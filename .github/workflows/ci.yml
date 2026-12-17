@@ -388,10 +388,13 @@ jobs:
           # Store the attestation in the container registry.
           push-to-registry: true
       # Generate an inventory of the published image
-      - name: Generate SBOM
+            - name: Generate SBOM
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
         env:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          COMPONENT: ${{ matrix.component }}
+
         run: |
           mkdir -p security/sbom
 
@@ -402,7 +405,7 @@ jobs:
             anchore/syft:latest \
             "docker:$IMAGE_NAME@$IMAGE_DIGEST" \
             -o spdx-json \
-            > "security/sbom/${{ matrix.component }}.spdx.json"
+            > "security/sbom/$COMPONENT.spdx.json"
 
       # Store the SBOM as a downloadable report
       - name: Upload SBOM
