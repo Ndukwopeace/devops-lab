@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 
-# Stop the script if a command fails.
+# Stop if a command fails
 set -euo pipefail
 
-# Create a directory for security reports.
+# Create the report directory
 mkdir -p security/reports/dependency-check
 
-# Scan application dependencies.
-# Fail if a detected vulnerability has CVSS 7 or above.
+# Allow the scanner container to write reports
+chmod 777 security/reports/dependency-check
 
+# Scan application dependencies
 docker run --rm \
   -v "$PWD:/src:ro" \
   -v "$PWD/security/reports/dependency-check:/report" \
@@ -17,8 +18,9 @@ docker run --rm \
   --project "DevOps Lab" \
   --scan /src/frontend \
   --scan /src/services \
-  --format HTML \
   --format JSON \
+  --format HTML \
   --out /report \
+  --log /report/dependency-check.log \
   --failOnCVSS 7 \
   --nvdApiKey "$NVD_API_KEY"

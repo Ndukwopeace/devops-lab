@@ -192,7 +192,13 @@ jobs:
       # Download our source code.
       - name: Checkout source code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-
+      
+      # Install dependencies before security analysis
+      - name: Install Node.js dependencies
+        run: |
+          npm ci --prefix frontend
+          npm ci --prefix services/node-api
+      
       # Detect vulnerable third-party libraries.
       - name: Run Dependency-Check
         env:
