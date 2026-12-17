@@ -388,7 +388,7 @@ jobs:
           # Store the attestation in the container registry.
           push-to-registry: true
       # Generate an inventory of the published image
-            - name: Generate SBOM
+      - name: Generate SBOM
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
 
         env:
