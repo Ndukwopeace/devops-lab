@@ -1,4 +1,3 @@
-
 # ==================================================
 # DEVOPS LAB CI/CD PIPELINE
 # ==================================================
@@ -16,9 +15,9 @@ name: DevOps Lab CI/CD
 # WHEN SHOULD THE PIPELINE START?
 
 on:
-  push:                 # When code is pushed
-  pull_request:         # When a pull request is opened or updated
-  workflow_dispatch:    # When manually started on GitHub
+  push: # When code is pushed
+  pull_request: # When a pull request is opened or updated
+  workflow_dispatch: # When manually started on GitHub
 
 # By default, jobs can only read our source code.
 # This prevents unnecessary access to the repository.
@@ -36,7 +35,6 @@ env:
   MYSQL_ROOT_PASSWORD: ci-root-password
 
 jobs:
-
   # ================================================
   # JOB 1: VALIDATE CONFIGURATION
   # ================================================
@@ -51,7 +49,6 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-
       # Download our repository onto the machine.
       # The fixed SHA prevents unexpected action changes.
       - name: Download source code
@@ -60,7 +57,6 @@ jobs:
       # Execute the validation command in our Makefile.
       - name: Validate Docker Compose
         run: make validate
-
 
   # ================================================
   # JOB 2: TEST APPLICATIONS
@@ -78,7 +74,6 @@ jobs:
     needs: validate
 
     strategy:
-
       # If one component fails, let the others finish.
       # This gives us all test results in one execution.
       fail-fast: false
@@ -95,7 +90,6 @@ jobs:
           - java-api
 
     steps:
-
       - name: Download source code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
@@ -106,7 +100,6 @@ jobs:
           COMPONENT: ${{ matrix.component }}
 
         run: bash scripts/ci/test-component.sh "$COMPONENT"
-
 
   # ================================================
   # JOB 3: INTEGRATION TESTING
@@ -123,7 +116,6 @@ jobs:
     needs: validate
 
     steps:
-
       - name: Download source code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
@@ -134,7 +126,6 @@ jobs:
       # Verify communication with the databases.
       - name: Test database connections
         run: make integration
-
 
   # ================================================
   # JOB 4: SECURITY TESTING
@@ -151,7 +142,6 @@ jobs:
     needs: validate
 
     steps:
-
       - name: Download source code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
@@ -171,12 +161,11 @@ jobs:
           name: semgrep-report
           path: security/reports/semgrep-ci.json
 
-
   # ================================================
   # JOB 5: BUILD AND PUBLISH DOCKER IMAGES
   # ================================================
 
-    # ==========================================
+  # ==========================================
   # SOFTWARE COMPOSITION ANALYSIS (SCA)
   # ==========================================
 
@@ -188,17 +177,16 @@ jobs:
     needs: validate
 
     steps:
-
       # Download our source code.
       - name: Checkout source code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      
+
       # Install dependencies before security analysis
       - name: Install Node.js dependencies
         run: |
           npm ci --prefix frontend
           npm ci --prefix services/node-api
-      
+
       # Detect vulnerable third-party libraries.
       - name: Run Dependency-Check
         env:
@@ -235,7 +223,6 @@ jobs:
 
     # Only this job needs publishing and signing access.
     permissions:
-
       # Download the source code.
       contents: read
 
@@ -249,7 +236,6 @@ jobs:
       attestations: write
 
     strategy:
-
       # Allow other builds to finish if one fails.
       fail-fast: false
 
@@ -260,7 +246,6 @@ jobs:
       # location and build context.
       matrix:
         include:
-
           - component: frontend
             directory: ./frontend
 
@@ -274,7 +259,6 @@ jobs:
             directory: ./services/java-api
 
     steps:
-
       - name: Download source code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
@@ -297,7 +281,6 @@ jobs:
 
           echo "IMAGE_NAME=$IMAGE_NAME" >> "$GITHUB_ENV"
 
-
       # --------------------------------------------
       # STEP 2: PREPARE DOCKER BUILDX
       # --------------------------------------------
@@ -307,7 +290,6 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
-
 
       # --------------------------------------------
       # STEP 3: LOGIN TO THE REGISTRY
@@ -331,7 +313,6 @@ jobs:
           # Temporary token provided by GitHub.
           password: ${{ secrets.GITHUB_TOKEN }}
 
-
       # --------------------------------------------
       # STEP 4: BUILD AND PUBLISH THE IMAGE
       # --------------------------------------------
@@ -344,7 +325,6 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
 
         with:
-
           # Directory containing the application's code.
           context: ${{ matrix.directory }}
 
@@ -363,7 +343,6 @@ jobs:
           # Each component has its own cache.
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
 
-
       # --------------------------------------------
       # STEP 5: GENERATE BUILD PROVENANCE
       # --------------------------------------------
@@ -378,7 +357,6 @@ jobs:
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
 
         with:
-
           # Which image are we attesting?
           subject-name: ${{ env.IMAGE_NAME }}
 
@@ -415,3 +393,114 @@ jobs:
           name: sbom-${{ matrix.component }}
           path: security/sbom/${{ matrix.component }}.spdx.json
           if-no-files-found: error
+
+  # ================================================
+  # JOB: UPDATE STAGING GITOPS CONFIGURATION
+  # ================================================
+
+  update-gitops:
+    name: Update staging GitOps configuration
+
+    runs-on: ubuntu-latest
+
+    # Wait for all four packaging jobs to succeed.
+    needs: package
+
+    # Deploy only successful main-branch builds.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
+    permissions:
+      contents: read
+
+    concurrency:
+      group: staging-gitops-update
+      cancel-in-progress: false
+
+    steps:
+      # Download the separate GitOps repository.
+      - name: Checkout GitOps repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Ndukwopeace/devops-lab-gitops
+          token: ${{ secrets.GITOPS_TOKEN }}
+          ref: main
+
+      # Update the four application image tags.
+      - name: Update staging image versions
+        env:
+          RELEASE_TAG: ${{ github.sha }}
+
+        run: |
+          python3 <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path("overlays/staging/kustomization.yaml")
+          content = path.read_text()
+          tag = os.environ["RELEASE_TAG"]
+
+          components = [
+              "frontend",
+              "python-api",
+              "node-api",
+              "java-api"
+          ]
+
+          for component in components:
+              image = f"ghcr.io/ndukwopeace/devops-lab/{component}"
+
+              pattern = (
+                  rf"(?m)^([ \t]*- name: {re.escape(image)}[ \t]*\n"
+                  rf"[ \t]*newTag:[ \t]*)[^\n]+$"
+              )
+
+              content, count = re.subn(
+                  pattern,
+                  lambda match: match.group(1) + f'"{tag}"',
+                  content
+              )
+
+              if count != 1:
+                  raise RuntimeError(f"Expected one image entry: {image}")
+
+              print(f"Updated {component} to {tag}")
+
+          path.write_text(content)
+          PY
+
+      # Review the deployment configuration changes.
+      - name: Review GitOps changes
+        run: |
+          git diff --check
+          git diff -- overlays/staging/kustomization.yaml
+
+      # Prevent an older build from replacing a newer release.
+      - name: Commit and push deployment configuration
+        env:
+          RELEASE_TAG: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+        run: |
+          CURRENT_MAIN=$(gh api \
+            "repos/$GITHUB_REPOSITORY/commits/main" \
+            --jq '.sha')
+
+          if [ "$CURRENT_MAIN" != "$RELEASE_TAG" ]; then
+            echo "A newer source commit exists. Skipping promotion."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add overlays/staging/kustomization.yaml
+
+          if git diff --cached --quiet; then
+            echo "Image versions are already up to date."
+            exit 0
+          fi
+
+          git commit -m "deploy(staging): release $RELEASE_TAG"
+
+          git push origin main
